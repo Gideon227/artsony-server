@@ -158,6 +158,9 @@ export type Order = {
   buyer_id: string
   status: OrderStatus
   subtotal: number
+  // What the buyer paid for shipping; 0 for digital-only orders. The total
+  // charged is subtotal + shipping_total.
+  shipping_total: number
   currency: string
   // null for digital-only orders
   shipping_address: ShippingAddressSnapshot | null
@@ -187,6 +190,10 @@ export type CheckoutInput = {
   // to the buyer's address book after the order is created. Ignored when
   // shipping_address_id is used, since that address is already saved.
   save_address?: boolean
+  // Required when the order contains a physical item: the quote returned by
+  // POST /api/shipping/quote and one chosen tier per seller in it.
+  shipping_quote_id?: string
+  shipping_selections?: Array<{ seller_id: string; tier: 'STANDARD' | 'EXPRESS' | 'PRIORITY' }>
   idempotency_key: string
   notes?: string
 }
@@ -390,7 +397,7 @@ export type RefundStatus =
   | 'FAILED'
   | 'PARTIAL'
 
-export type CourierServiceType = 'STANDARD' | 'EXPRESS' | 'OVERNIGHT' | 'ECONOMY'
+export type CourierServiceType = 'STANDARD' | 'EXPRESS' | 'OVERNIGHT' | 'ECONOMY' | 'PRIORITY'
 
 // ── Order Item Physical State ─────────────────────────────────────────────────
 // Per-item physical pipeline state. Each physical item has its own timeline
@@ -406,7 +413,9 @@ export type OrderItemPhysical = {
   shipping_cost: number | null
   courier_name: string | null
   courier_service_type: CourierServiceType | null
+  shipment_id: string | null
   tracking_id: string | null
+  tracking_url: string | null
   estimated_delivery_date: Date | null
   pickup_address: string | null
   // Refund

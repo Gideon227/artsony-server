@@ -56,10 +56,11 @@ const addressFields = [
     .trim()
     .withMessage('state is required'),
   body('postal_code')
+    .optional({ values: 'falsy' })
     .isString()
-    .isLength({ min: 1, max: 20 })
+    .isLength({ max: 20 })
     .trim()
-    .withMessage('postal_code is required'),
+    .withMessage('postal_code must be at most 20 characters'),
   body('country_code')
     .isISO31661Alpha2()
     .withMessage('country_code must be a valid ISO 3166-1 alpha-2 code'),
@@ -91,7 +92,7 @@ function buildInput(body: Record<string, any>): CreateShippingAddressInput {
     address_line_2: body['address_line_2'] ?? null,
     city: String(body['city']),
     state: String(body['state']),
-    postal_code: String(body['postal_code']),
+    postal_code: String(body['postal_code'] ?? ''),
     country_code: String(body['country_code']).toUpperCase(),
     is_default: Boolean(body['is_default'] ?? false),
   }

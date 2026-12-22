@@ -7,6 +7,8 @@ import { shippingAddressRepository } from '@/modules/shipping-address/repositori
 import { shippingAddressService } from '@/modules/shipping-address/services/shipping-address.service'
 import { redisGetJson, redisSetJson, redisDel, RedisKeys, RedisTTL } from '@/modules/redis/redis.client'
 import { emailService } from '@/modules/email/email.service'
+import { shippingService } from '@/modules/shipping/shipping.instance'
+import { resolveShippingSelection, type ShipmentPayload } from '@/modules/shipping/lib/shipping-selection'
 import { userRepository } from '@/modules/auth/repositories/user.repository'
 import {
   AppError,
@@ -258,6 +260,46 @@ export const orderService = {
     )
     const roundedSubtotal = Math.round(subtotal * 100) / 100
 
+    // ── 5b. Buyer-paid shipping ────────────────────────────────────────────
+    // Shipping is never taken from the client: the chosen tiers are resolved
+    // against the server-stored quote, which is bound to this buyer, this
+    // destination and these exact cart contents.
+    let shippingTotal = 0
+    let shipments: ShipmentPayload[] = []
+
+    if (hasPhysical && resolvedShippingAddress) {
+      if (!input.shipping_quote_id || !input.shipping_selections?.length) {
+        throw new AppError('Choose a shipping option for every seller', 422, 'SHIPPING_SELECTION_REQUIRED')
+      }
+
+      const quote = await shippingService.getStoredQuote(input.shipping_quote_id, buyerId)
+      const postalCode = resolvedShippingAddress.postal_code?.trim()
+      const resolvedShipping = resolveShippingSelection({
+        quoteId:       input.shipping_quote_id,
+        quote,
+        destination: {
+          countryCode: resolvedShippingAddress.country_code,
+          state:       resolvedShippingAddress.state,
+          city:        resolvedShippingAddress.city,
+          ...(postalCode ? { postalCode } : {}),
+        },
+        items: validatedItems
+          .filter(i => i.artwork.artwork_format === 'PHYSICAL')
+          .map(i => ({
+            sellerId:  i.artwork.seller_id,
+            artworkId: i.artwork_id,
+            quantity:  i.quantity,
+            lineTotal: Math.round(i.effective_price * i.quantity * 100) / 100,
+          })),
+        selections:    input.shipping_selections,
+        orderCurrency: currency,
+      })
+      shippingTotal = resolvedShipping.shippingTotal
+      shipments     = resolvedShipping.shipments
+    }
+
+    const orderTotal = Math.round((roundedSubtotal + shippingTotal) * 100) / 100
+
     // ── 6. Reserve stock atomically for physical artworks ─────────────────
     const reservations: Array<{ artworkId: string; quantity: number; variantOptionId: string | undefined }> = []
 
@@ -304,13 +346,15 @@ export const orderService = {
       created = await orderRepository.createWithItems({
         buyer_id:         buyerId,
         subtotal:         roundedSubtotal,
+        shipping_total:   shippingTotal,
+        shipments,
         currency,
         shipping_address: resolvedShippingAddress,
         idempotency_key:  input.idempotency_key,
         notes:            input.notes ?? null,
         items:            validatedItems.map(buildOrderItemPayload),
         transaction: {
-          amount:                   roundedSubtotal,
+          amount:                   orderTotal,
           currency,
           network,
           recipient_wallet_address: walletAddress,
@@ -355,6 +399,10 @@ export const orderService = {
 
     // ── 9. Clear purchased cart items ──────────────────────────────────────
     await cartRepository.deleteItems(input.cart_item_ids, buyerId)
+
+    if (input.shipping_quote_id) {
+      void redisDel(RedisKeys.shippingQuote(input.shipping_quote_id)).catch(() => undefined)
+    }
 
     // The order is already created and paid-for-verification at this point —
     // saving the address for next time is a convenience, not part of the
@@ -590,10 +638,10 @@ export const orderService = {
       const physicalItems = order.items.filter(i => i.artwork_format === 'PHYSICAL')
 
       // Group items by seller so each artist gets one grouped notification
-      const sellerItemMap = new Map<string, Array<{ orderItemId: string }>>()
+      const sellerItemMap = new Map<string, Array<{ orderItemId: string; lineTotal: number }>>()
       for (const item of physicalItems) {
         const list = sellerItemMap.get(item.seller_id) ?? []
-        list.push({ orderItemId: item.id })
+        list.push({ orderItemId: item.id, lineTotal: item.line_total })
         sellerItemMap.set(item.seller_id, list)
       }
 
@@ -762,7 +810,7 @@ export const orderService = {
         to:      buyer.email,
         orderId: order.id,
         items:   order.items,
-        total:   order.subtotal,
+        total:   Math.round((order.subtotal + order.shipping_total) * 100) / 100,
         currency:order.currency,
       })
     } catch {

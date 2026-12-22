@@ -122,6 +122,21 @@ export const config = {
     minWithdrawalAmount: parseFloat(optional_env('WALLET_MIN_WITHDRAWAL_AMOUNT', '20')),
   },
 
+  // ── Terminal Africa (shipping) ────────────────────────────────────────────
+  // Optional at boot: shipping endpoints fail with SHIPPING_NOT_CONFIGURED until
+  // a key is set. Sandbox keys only work against the sandbox endpoint and live
+  // keys only against the live one, so the environment is explicit.
+  terminal: {
+    apiKey: optional_env('TERMINAL_AFRICA_SECRET_KEY', ''),
+    environment: optional_env('TERMINAL_AFRICA_ENV', isProduction ? 'live' : 'sandbox') === 'live'
+      ? ('live' as const)
+      : ('sandbox' as const),
+    timeoutMs: parseInt(optional_env('TERMINAL_AFRICA_TIMEOUT_MS', '15000'), 10),
+    maxRetries: parseInt(optional_env('TERMINAL_AFRICA_MAX_RETRIES', '2'), 10),
+    // In the Terminal wallet's own currency. 0 disables the low-balance alert.
+    walletLowBalance: parseFloat(optional_env('TERMINAL_WALLET_LOW_BALANCE', '0')),
+  },
+
     // ── IP geolocation (sign-up / login) ──────────────────────────────────────
   // Country is detected from the connecting IP and saved on the profile. None
   // of this is required: with no provider configured, detection simply no-ops.

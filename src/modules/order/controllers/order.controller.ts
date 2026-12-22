@@ -87,11 +87,26 @@ export const checkoutValidation = [
     .trim()
     .withMessage('state is required'),
   body('shipping_address.postal_code')
-    .optional()
+    .optional({ values: 'falsy' })
     .isString()
-    .isLength({ min: 1, max: 20 })
+    .isLength({ max: 20 })
     .trim()
-    .withMessage('postal_code is required'),
+    .withMessage('postal_code must be at most 20 characters'),
+  // Shipping selection — required server-side whenever the cart has a physical item
+  body('shipping_quote_id')
+    .optional()
+    .isUUID()
+    .withMessage('shipping_quote_id must be a valid UUID'),
+  body('shipping_selections')
+    .optional()
+    .isArray({ min: 1, max: 50 })
+    .withMessage('shipping_selections must be a non-empty array'),
+  body('shipping_selections.*.seller_id')
+    .isUUID()
+    .withMessage('Each selection needs a valid seller_id'),
+  body('shipping_selections.*.tier')
+    .isIn(['STANDARD', 'EXPRESS', 'PRIORITY'])
+    .withMessage('tier must be one of STANDARD, EXPRESS, PRIORITY'),
   body('shipping_address.country_code')
     .optional()
     .isISO31661Alpha2()
@@ -176,6 +191,13 @@ export async function handleCheckout(
       ...(b['shipping_address_id'] !== undefined && { shipping_address_id: String(b['shipping_address_id']) }),
       ...(b['shipping_address'] !== undefined && { shipping_address: b['shipping_address'] }),
       ...(b['save_address'] !== undefined && { save_address: Boolean(b['save_address']) }),
+      ...(b['shipping_quote_id'] !== undefined && { shipping_quote_id: String(b['shipping_quote_id']) }),
+      ...(b['shipping_selections'] !== undefined && {
+        shipping_selections: (b['shipping_selections'] as Array<Record<string, unknown>>).map(s => ({
+          seller_id: String(s['seller_id']),
+          tier:      String(s['tier']) as 'STANDARD' | 'EXPRESS' | 'PRIORITY',
+        })),
+      }),
     }
 
     const result = await orderService.initiateCheckout(req.auth.sub, input)

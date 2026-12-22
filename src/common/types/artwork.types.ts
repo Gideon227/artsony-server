@@ -40,6 +40,7 @@ export type PhysicalDetails = {
   length: number
   width: number
   height: number
+  weight?: number
   unit: 'cm' | 'in'
   available_quantity: number
   shipping_regions: string[]

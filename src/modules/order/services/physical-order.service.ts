@@ -1,4 +1,9 @@
 import type { NotificationEvent } from '@/common/constants/notification-event'
+import { orderShipmentRepository } from '@/modules/shipping/repositories/order-shipment.repository'
+import { allocateShippingCost } from '@/modules/shipping/lib/shipping-allocation'
+import { requestShipmentBooking } from '@/modules/shipping/jobs/shipment-booking.job'
+import { requestShipmentCancellation } from '@/modules/shipping/jobs/shipment-cancel.job'
+import { isPendingStatus, stepsTo, type CarrierTarget } from '@/modules/shipping/lib/timeline-path'
 import { getRedis } from '@/modules/redis/redis.client'
 import { physicalOrderRepository } from '../repositories/physical-order.repository'
 import { invoiceService, receiptService } from './invoice.service'
@@ -161,15 +166,34 @@ export const physicalOrderService = {
     orderId:     string
     buyerId:     string
     sellerId:    string
-    items:       Array<{ orderItemId: string }>
+    items:       Array<{ orderItemId: string; lineTotal?: number }>
     generatedBy: string
   }): Promise<void> {
     const orderNumber = await physicalOrderRepository.assignOrderNumber(input.orderId)
+
+    // Linking items to the buyer-paid shipment is best effort: the rows must
+    // still be created for a confirmed payment, and the shipment can always be
+    // found again by (order, seller).
+    const shipment = await orderShipmentRepository
+      .findByOrderAndSeller(input.orderId, input.sellerId)
+      .catch((err: unknown) => {
+        console.error('[initPhysicalPipeline] Failed to load shipment', err)
+        return undefined
+      })
+    const shippingShare = shipment
+      ? allocateShippingCost(
+          input.items.map(i => ({ id: i.orderItemId, lineTotal: i.lineTotal ?? 0 })),
+          shipment.shippingTotal,
+        )
+      : null
 
     const created = await physicalOrderRepository.createPhysicalItems(
       input.items.map(i => ({
         order_item_id: i.orderItemId,
         order_id:      input.orderId,
+        ...(shipment && shippingShare
+          ? { shipment_id: shipment.id, shipping_cost: shippingShare.get(i.orderItemId) ?? 0 }
+          : {}),
       })),
     )
 
@@ -271,7 +295,14 @@ export const physicalOrderService = {
       metadata:   {},
     })
 
-    if (!physical.tracking_id) await assignTrackingNumber(physical.id)
+    if (!physical.tracking_id && !physical.shipment_id) await assignTrackingNumber(physical.id)
+
+    const shipmentSellerId = await getOrderItemSellerIdDirect(physical.order_item_id)
+    if (shipmentSellerId) {
+      await requestShipmentBooking(physical.order_id, shipmentSellerId).catch((err: unknown) => {
+        console.error('[artistConfirm] Failed to queue shipment booking', err)
+      })
+    }
 
     const orderNumber = await physicalOrderRepository.getOrderNumber(physical.order_id)
     const buyerId     = await getOrderBuyerIdDirect(physical.order_id)
@@ -309,11 +340,13 @@ export const physicalOrderService = {
 
     assertValidTransition(physical.timeline_status, 'AWAITING_PICKUP_ACTIVE')
 
+    // The buyer's shipping payment is already allocated to the item when the
+    // order has a shipment, so a manual activation must not overwrite it.
     const courierPatch: Parameters<typeof physicalOrderRepository.updateCourierInfo>[1] = {
       courier_name:         input.courier_name,
       courier_service_type: input.courier_service_type,
-      shipping_cost:        input.shipping_cost,
       pickup_address:       input.pickup_address,
+      ...(physical.shipment_id ? {} : { shipping_cost: input.shipping_cost }),
     }
     if (input.estimated_delivery_date !== undefined) {
       courierPatch.estimated_delivery_date = input.estimated_delivery_date
@@ -730,6 +763,12 @@ export const physicalOrderService = {
         getOrderItemSellerIdDirect(physical.order_item_id),
       ])
 
+      if (sellerId) {
+        await requestShipmentCancellation(physical.order_id, sellerId).catch((err: unknown) => {
+          console.error('[cancelItem] Failed to queue shipment cancellation', err)
+        })
+      }
+
       const recipientIds = [buyerId, sellerId].filter((id): id is string => id !== null)
       await notify({
         recipientIds,
@@ -1036,6 +1075,8 @@ export const physicalOrderService = {
       shipping_cost:           entry.shipping_cost,
       courier_name:            entry.courier_name,
       courier_service_type:    entry.courier_service_type,
+      shipment_id:             entry.shipment_id,
+      tracking_url:            entry.tracking_url,
       tracking_id:             entry.tracking_id,
       estimated_delivery_date: entry.estimated_delivery_date,
       pickup_address:          entry.pickup_address,
@@ -1313,6 +1354,12 @@ export const physicalOrderService = {
       physicalOrderRepository.findAllAdminIds(),
     ])
 
+    if (sellerId) {
+      await requestShipmentCancellation(orderId, sellerId).catch((err: unknown) => {
+        console.error('[notifyAutoCancel] Failed to queue shipment cancellation', err)
+      })
+    }
+
     const meta        = { order_id: orderId, order_number: orderNumber, auto_cancelled: true }
     const buyerSeller = [buyerId, sellerId].filter((id): id is string => id !== null)
 
@@ -1335,6 +1382,96 @@ export const physicalOrderService = {
   },
 
   // ── Private: simple admin transition ──────────────────────────────────────
+
+  // ── systemAdvanceTo ────────────────────────────────────────────────────────
+  // Applies a carrier-reported milestone. Walks every intermediate pending and
+  // active state in order, so the timeline reads the same as when an admin
+  // advances it by hand, and does nothing when the item is already at or past
+  // the reported state (late or duplicated carrier events).
+
+  async systemAdvanceTo(input: {
+    physicalId: string
+    target:     CarrierTarget
+    notes:      string
+    metadata?:  Record<string, unknown>
+  }): Promise<{ applied: TimelineStatus[] }> {
+    const physical = await physicalOrderRepository.findById(input.physicalId)
+    if (!physical) throw new NotFoundError('Physical order item')
+
+    const steps = stepsTo(physical.timeline_status, input.target)
+    if (steps === null) {
+      throw new ValidationError(`Cannot move from ${physical.timeline_status} to ${input.target}`)
+    }
+    if (steps.length === 0) return { applied: [] }
+
+    let current = physical.timeline_status
+    for (const [index, step] of steps.entries()) {
+      assertValidTransition(current, step)
+      await physicalOrderRepository.transitionStatus({
+        physicalId: physical.id,
+        newStatus:  step,
+        isPending:  isPendingStatus(step),
+        actorId:    null,
+        actorRole:  'system',
+        notes:      index === steps.length - 1 ? input.notes : 'Carrier update',
+        metadata:   { source: 'terminal', ...(input.metadata ?? {}) },
+      })
+      current = step
+    }
+
+    await this._announceCarrierProgress(physical, input.target, input.notes).catch((err: unknown) => {
+      console.error('[systemAdvanceTo] Failed to announce carrier progress', err)
+    })
+
+    return { applied: steps }
+  },
+
+  async _announceCarrierProgress(
+    physical: OrderItemPhysical,
+    target:   CarrierTarget,
+    notes:    string,
+  ): Promise<void> {
+    const orderNumber = await physicalOrderRepository.getOrderNumber(physical.order_id)
+    const reference   = orderNumber ?? physical.order_id
+    const [buyerId, sellerId] = await Promise.all([
+      getOrderBuyerIdDirect(physical.order_id),
+      getOrderItemSellerIdDirect(physical.order_item_id),
+    ])
+    const meta        = { order_id: physical.order_id, order_number: orderNumber }
+    const buyerSeller = [buyerId, sellerId].filter((id): id is string => id !== null)
+    const buyerOnly   = buyerId ? [buyerId] : []
+
+    switch (target) {
+      case 'IN_TRANSIT_ACTIVE':
+        await notify({ recipientIds: buyerOnly, type: 'order_update', event: 'shipment_updates', body: `Order ${reference} is on its way.${physical.tracking_id ? ` Tracking: ${physical.tracking_id}` : ''}`, metadata: meta, orderId: physical.order_id })
+        return
+      case 'OUT_FOR_DELIVERY_ACTIVE':
+        await notify({ recipientIds: buyerOnly, type: 'order_update', event: 'shipment_updates', body: `Order ${reference} is out for delivery.`, metadata: meta, orderId: physical.order_id })
+        return
+      case 'DELAYED_DELIVERY':
+        await notify({ recipientIds: buyerSeller, type: 'order_update', event: 'shipment_updates', body: `Order ${reference} has experienced a delivery delay. ${notes}`, metadata: meta, orderId: physical.order_id })
+        return
+      case 'DELIVERED':
+        try {
+          await orderRepository.transitionDeliveryHold(physical.order_item_id, config.wallet.holdPeriodDays)
+        } catch (err) {
+          console.error('[physicalOrderService] transitionDeliveryHold failed:', err)
+        }
+        await notify({ recipientIds: buyerSeller, type: 'order_update', event: 'order_delivered', body: `Order ${reference} has been delivered successfully.`, metadata: meta, orderId: physical.order_id })
+        return
+      case 'DELIVERY_FAILED': {
+        const adminIds = await physicalOrderRepository.findAllAdminIds()
+        await notify({ recipientIds: buyerSeller, type: 'order_update', event: 'shipment_updates', body: `Order ${reference} could not be delivered. Our team is looking into it.`, metadata: meta, orderId: physical.order_id })
+        await notify({ recipientIds: adminIds, type: 'order_update', body: `Order ${reference} has a delivery failure. Please review.`, metadata: meta, orderId: physical.order_id })
+        return
+      }
+      case 'PICKUP_FAILED': {
+        const adminIds = await physicalOrderRepository.findAllAdminIds()
+        await notify({ recipientIds: [...adminIds, ...(sellerId ? [sellerId] : [])], type: 'order_update', event: 'shipment_updates', body: `The pickup for order ${reference} did not go ahead. ${notes}`, metadata: meta, orderId: physical.order_id })
+        return
+      }
+    }
+  },
 
   async _adminSimpleTransition(input: {
     physicalId:  string

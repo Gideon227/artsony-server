@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express'
 import { body, param, query, validationResult } from 'express-validator'
-import * as artworkService from '../services/artwork.service'
+import * as artworkService from '@/modules/artwork/services/artwork.service'
 import { extractRequestContext } from '@/middleware/error.middleware'
 import { ValidationError, ForbiddenError, UnauthorizedError } from '@/common/errors'
 import type {
@@ -73,6 +73,7 @@ const physicalValidation = [
   body('physical_details.length').optional().isFloat({ min: 0.01 }),
   body('physical_details.width').optional().isFloat({ min: 0.01 }),
   body('physical_details.height').optional().isFloat({ min: 0.01 }),
+  body('physical_details.weight').optional().isFloat({ min: 0.01 }),
   body('physical_details.unit').optional().isIn(['cm', 'in']),
   body('physical_details.available_quantity').optional().isInt({ min: 0 }),
   body('physical_details.max_order').optional().isInt({ min: 1 }),

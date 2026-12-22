@@ -128,6 +128,37 @@ export const uploadSignRateLimit = rateLimit({
   store: new RedisStore('rl:upload-sign:', UPLOAD_SIGN_WINDOW_MS) as never,
 })
 
+// ─── Shipping quotes and address validation: per user, 30 per minute ─────────
+// Each call can fan out to paid or metered Terminal requests, so this sits
+// well below the general API limit.
+
+const SHIPPING_WINDOW_MS = 60 * 1000
+
+export const shippingRateLimit = rateLimit({
+  windowMs: SHIPPING_WINDOW_MS,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.auth?.sub ?? req.ip ?? 'unknown',
+  handler,
+  store: new RedisStore('rl:shipping:', SHIPPING_WINDOW_MS) as never,
+})
+
+// ─── Terminal webhooks: per IP, generous ─────────────────────────────────────
+// Carrier events arrive in bursts, and every request is signature-verified, so
+// this only guards against floods from other sources.
+
+const TERMINAL_WEBHOOK_WINDOW_MS = 60 * 1000
+
+export const terminalWebhookRateLimit = rateLimit({
+  windowMs: TERMINAL_WEBHOOK_WINDOW_MS,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler,
+  store: new RedisStore('rl:terminal-webhook:', TERMINAL_WEBHOOK_WINDOW_MS) as never,
+})
+
 // ─── Activation photo upload (public, token-authenticated): per IP ────────────
 // 3 photos need 3 signatures plus a status read and the final call, so 60 per
 // 15 minutes leaves room for retries without helping token guessing.

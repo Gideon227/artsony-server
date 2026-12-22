@@ -71,6 +71,16 @@ export const RedisTTL = {
   userUnreadCount: 60 * 60 * 24,      // 24 hours — conversation unread counter cache
   userUnreadNotifs: 60 * 60 * 24,      // 24 hours — global notifications unread cache
 
+  // Shipping
+  shippingQuote: 60 * 11,            // 11 min — issued quote (10 min validity + grace)
+  terminalQuoteDedupe: 30,            // 30 s — collapses repeat quote calls for identical inputs
+  terminalLocations: 60 * 60 * 24 * 7, // 7 days — Terminal states and cities
+  addressValidation: 60 * 60 * 24,      // 24 hours — paid address validation results
+  packagingLock: 30,                   // 30 s — one creator per packaging bucket
+  terminalWebhookLock: 30,             // 30 s — one worker per shipment's webhook events
+  shippingWalletAlert: 60 * 60 * 6,    // 6 hours — one low-balance alert per window
+  shippingWalletLastBalance: 60 * 60 * 24 * 30, // 30 days — last observed Terminal balance
+
   // IP geolocation
   geoIp: 60 * 60 * 24,                 // 24 hours — cached IP → country lookups
 } as const
@@ -159,6 +169,15 @@ export const RedisKeys = {
   // ── IP geolocation ───────────────────────────────────────────────────────
   // Keyed by a hash of the IP so raw addresses never appear in Redis key names.
   geoIp: (ipHash: string) => `geo:ip:${ipHash}`,
+  shippingQuote: (quoteId: string) => `shipping:quote:${quoteId}`,
+  terminalQuoteDedupe: (hash: string) => `shipping:terminal-quote:${hash}`,
+  terminalStates: (country: string) => `shipping:states:${country}`,
+  terminalCities: (country: string, stateCode: string) => `shipping:cities:${country}:${stateCode}`,
+  addressValidation: (hash: string) => `shipping:address-validation:${hash}`,
+  packagingLock: (bucketKey: string) => `shipping:packaging-lock:${bucketKey}`,
+  terminalWebhookLock: (shipmentRef: string) => `shipping:webhook-lock:${shipmentRef}`,
+  shippingWalletAlert: 'shipping:wallet:low-balance-alert',
+  shippingWalletLastBalance: 'shipping:wallet:last-balance',
 } as const
 
 // ── Generic typed helpers ─────────────────────────────────────────────────────

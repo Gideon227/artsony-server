@@ -13,6 +13,7 @@ import type {
   LicenseType,
 } from '@/common/types/artwork.types'
 import { expandCategoryFilter } from '@/common/constants/artwork-categories'
+import { normalizePhysicalDetails } from '@/modules/artwork/lib/physical-details'
 
 // Display label + canonical CC URL for each stored license_type — kept here
 // rather than in the DB so copy changes don't need a migration. Labels match
@@ -216,7 +217,7 @@ export const artworkRepository = {
 
     if (input.price !== undefined) payload['price'] = input.price
     if (input.max_purchase_quantity !== undefined) payload['max_purchase_quantity'] = input.max_purchase_quantity
-    if (input.physical_details) payload['physical_details'] = input.physical_details
+    if (input.physical_details) payload['physical_details'] = normalizePhysicalDetails(input.physical_details)
     if (input.license_type !== undefined) payload['license_type'] = input.license_type
 
     const result = await (supabase() as any)
@@ -297,7 +298,7 @@ export const artworkRepository = {
         ['price']: input.price ?? null,
         ['currency']: input.currency ?? 'USD',
         ['max_purchase_quantity']: input.max_purchase_quantity ?? null,
-        ['physical_details']: input.physical_details ?? null,
+        ['physical_details']: input.physical_details ? normalizePhysicalDetails(input.physical_details) : null,
         ['has_variants']: input.has_variants,
         ['variants']: variants,
         ['license_type']: input.license_type ?? null,
@@ -447,10 +448,10 @@ export const artworkRepository = {
       if (input.physical_details === null) {
         payload['physical_details'] = null
       } else {
-        const mergedPhysicalDetails = {
+        const mergedPhysicalDetails = normalizePhysicalDetails({
           ...(existing.physical_details || {}),
           ...input.physical_details
-        }
+        })
         payload['physical_details'] = mergedPhysicalDetails
       }
     }

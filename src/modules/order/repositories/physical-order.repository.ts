@@ -32,6 +32,8 @@ function toPhysical(row: any): OrderItemPhysical {
     shipping_cost:            row['shipping_cost'] != null ? Number(row['shipping_cost']) : null,
     courier_name:             row['courier_name'] ?? null,
     courier_service_type:     (row['courier_service_type'] ?? null) as CourierServiceType | null,
+    shipment_id:              row['shipment_id'] ?? null,
+    tracking_url:             row['tracking_url'] ?? null,
     tracking_id:              row['tracking_id'] ?? null,
     estimated_delivery_date:  row['estimated_delivery_date'] ? new Date(row['estimated_delivery_date']) : null,
     pickup_address:           row['pickup_address'] ?? null,
@@ -182,6 +184,8 @@ function toUnfulfilledEntry(
     shipping_cost:           null,
     courier_name:            null,
     courier_service_type:    null,
+    shipment_id:             null,
+    tracking_url:            null,
     tracking_id:             null,
     estimated_delivery_date: null,
     pickup_address:          null,
@@ -368,6 +372,8 @@ export const physicalOrderRepository = {
   async createPhysicalItems(inputs: Array<{
     order_item_id: string
     order_id:      string
+    shipment_id?:  string
+    shipping_cost?: number
   }>): Promise<OrderItemPhysical[]> {
     if (inputs.length === 0) return []
 
@@ -377,6 +383,8 @@ export const physicalOrderRepository = {
       timeline_status: 'ORDER_RECEIVED',
       delivery_status: 'LIVE',
       refund_status:   'NONE',
+      ...(i.shipment_id !== undefined ? { shipment_id: i.shipment_id } : {}),
+      ...(i.shipping_cost !== undefined ? { shipping_cost: i.shipping_cost } : {}),
     }))
 
     const result = await (supabase() as any)
@@ -500,6 +508,7 @@ export const physicalOrderRepository = {
       courier_name:           string
       courier_service_type:   CourierServiceType
       tracking_id:            string
+      tracking_url:           string | null
       shipping_cost:          number
       estimated_delivery_date:string   // ISO date string YYYY-MM-DD
       pickup_address:         string
@@ -511,6 +520,7 @@ export const physicalOrderRepository = {
     if (patch.courier_name           !== undefined) payload['courier_name']            = patch.courier_name
     if (patch.courier_service_type   !== undefined) payload['courier_service_type']    = patch.courier_service_type
     if (patch.tracking_id            !== undefined) payload['tracking_id']             = patch.tracking_id
+    if (patch.tracking_url           !== undefined) payload['tracking_url']            = patch.tracking_url
     if (patch.shipping_cost          !== undefined) payload['shipping_cost']           = patch.shipping_cost
     if (patch.estimated_delivery_date !== undefined) payload['estimated_delivery_date'] = patch.estimated_delivery_date
     if (patch.pickup_address         !== undefined) payload['pickup_address']          = patch.pickup_address

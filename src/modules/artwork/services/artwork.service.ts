@@ -3,6 +3,7 @@ import { config } from '@/config'
 import { CloudinaryService } from '@/modules/upload/services/cloudinary.service'
 import { UPLOAD_ROOT_FOLDER } from '@/modules/upload/upload.constants'
 import { artworkRepository } from '../repositories/artwork.repository'
+import { assertPhysicalDetailsValid } from '@/modules/artwork/lib/physical-details'
 import { followRepository } from '@/modules/follow/repositories/follow.repository'
 import { redisGetJson, redisSetJson, redisDel, getRedis, RedisKeys, RedisTTL } from '@/modules/redis/redis.client'
 import {
@@ -122,11 +123,7 @@ function validateConditionalFields(input: CreateArtworkInput): void {
         physical_details: 'available_quantity must be >= 0',
       })
     }
-    if (pd.length <= 0 || pd.width <= 0 || pd.height <= 0) {
-      throw new ValidationError('Validation failed', {
-        physical_details: 'length, width, and height must be positive numbers',
-      })
-    }
+    assertPhysicalDetailsValid(pd, { requireComplete: false })
   }
 
   if (input.has_variants) {
@@ -641,6 +638,9 @@ export async function publishArtwork(
       throw new ValidationError('Validation failed', {
         physical_details: 'Physical details are required to publish a physical MARKETPLACE listing',
       })
+    }
+    if (artwork.artwork_format === 'PHYSICAL' && artwork.physical_details) {
+      assertPhysicalDetailsValid(artwork.physical_details, { requireComplete: true })
     }
     if (artwork.has_variants && !artwork.variants.length) {
       throw new ValidationError('Validation failed', {

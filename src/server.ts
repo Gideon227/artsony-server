@@ -7,6 +7,11 @@ import { closeQueues } from './modules/queue/queue.factory'
 import { startExpireScheduler } from './modules/payment/jobs/payment.job'
 import { startAccountPurgeSweep } from './modules/auth/jobs/account-purge.job'
 import './modules/order/jobs/order-confirmation-timeout.job'
+import './modules/shipping/jobs/shipment-booking.job'
+import './modules/shipping/jobs/terminal-webhook.worker'
+import './modules/shipping/jobs/shipment-cancel.worker'
+import './modules/shipping/jobs/wallet-monitor.worker'
+import './modules/shipping/jobs/return-booking.worker'
 import { config } from './config'
 
 const app = createApp()

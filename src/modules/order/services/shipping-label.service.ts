@@ -5,6 +5,7 @@ import { supabase } from '../../../config/database'
 import type { ShippingAddressSnapshot } from '../../../common/types/commerce.types'
 import type { SellerSaleDetail } from '../../../common/types/seller-sales.types'
 import { sellerSaleDetailRepository } from '../repositories/seller-sale-detail.repository'
+import { orderShipmentRepository } from '../../shipping/repositories/order-shipment.repository'
 
 const LABEL_SIZE: [number, number] = [298, 420]
 const MARGIN = 20
@@ -90,12 +91,33 @@ export async function renderShippingLabel(data: ShippingLabelData): Promise<Buff
   })
 }
 
+const CARRIER_LABEL_TIMEOUT_MS = 15_000
+
+async function fetchCarrierLabel(url: string): Promise<Buffer | null> {
+  if (!url.startsWith('https://')) return null
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(CARRIER_LABEL_TIMEOUT_MS) })
+    if (!response.ok) return null
+    const contentType = response.headers.get('content-type') ?? ''
+    if (!contentType.includes('pdf')) return null
+    return Buffer.from(await response.arrayBuffer())
+  } catch {
+    return null
+  }
+}
+
 export const shippingLabelService = {
   async buildForSeller(sellerId: string, orderItemId: string): Promise<{ buffer: Buffer; filename: string }> {
     const detail = await sellerSaleDetailRepository.get(sellerId, orderItemId)
     if (!detail) throw new NotFoundError('Order')
     if (!detail.label_available || !detail.tracking_id || !detail.courier_name || !detail.pickup_address) {
       throw new ConflictError('The shipping label is available once the order has been activated')
+    }
+
+    const shipment = await orderShipmentRepository.findByOrderItemId(orderItemId).catch(() => undefined)
+    if (shipment?.status === 'BOOKED' && shipment.labelUrl) {
+      const carrierLabel = await fetchCarrierLabel(shipment.labelUrl)
+      if (carrierLabel) return { buffer: carrierLabel, filename: `shipping-label-${detail.order_code}.pdf` }
     }
 
     const { data, error } = await (supabase() as any)

@@ -20,6 +20,8 @@ import { messagingRouter } from './modules/messaging/routes/messaging.router'
 import { notificationRouter } from './modules/messaging/routes/notification.router'
 import { physicalOrderRouter } from './modules/order/routes/physical-order.routes'
 import { shippingAddressRouter } from './modules/shipping-address/routes/shipping-address.routes'
+import { shippingRouter } from './modules/shipping/routes/shipping.routes'
+import { returnRouter } from './modules/shipping/routes/return.routes'
 import { walletRouter } from './modules/wallet/routes/wallet.routes'
 import { reviewRouter } from './modules/review/routes/review.routes'
 import { analyticsRouter } from './modules/analytics/routes/analytics.routes'
@@ -31,7 +33,8 @@ import { moodboardRouter } from './modules/moodboards/routes/moodboard.routes'
 
 // Middleware & Config
 import { errorHandler, notFoundHandler } from './middleware/error.middleware'
-import { apiRateLimit } from './middleware/rate-limit.middleware'
+import { apiRateLimit, terminalWebhookRateLimit } from './middleware/rate-limit.middleware'
+import { handleTerminalWebhook } from './modules/shipping/controllers/terminal-webhook.controller'
 import { requireAuth, requireOnboarded } from './middleware/auth.middleware'
 import { config } from './config'
 
@@ -70,6 +73,15 @@ export function createApp() {
   }))
 
   // ── Body parsing ───────────────────────────────────────────────────────────
+  // Terminal signs the exact bytes it sends, so this route needs the raw body and
+  // must be registered before the JSON parser consumes it.
+  app.post(
+    '/api/webhooks/terminal',
+    terminalWebhookRateLimit,
+    express.raw({ type: 'application/json', limit: '1mb' }),
+    handleTerminalWebhook,
+  )
+
   app.use(express.json({ limit: '10kb' })) // Limit body size — prevent DoS
   app.use(express.urlencoded({ extended: true, limit: '10kb' }))
   app.use(cookieParser())
@@ -101,6 +113,8 @@ export function createApp() {
   app.use('/api/cart', cartRouter)
   app.use('/api/orders', orderRouter)
   app.use('/api/delivery', deliveryRouter)
+  app.use('/api/shipping', shippingRouter)
+  app.use('/api/returns', returnRouter)
   app.use('/api/upload', uploadRouter)
   app.use('/api/activation-uploads', activationUploadRouter)
   app.use('/api/conversations', messagingRouter)

@@ -1,4 +1,5 @@
 import { supabase, assertNoError, assertNoErrorMany } from '@/config/database'
+import type { ShipmentPayload } from '@/modules/shipping/lib/shipping-selection'
 import type {
   Order,
   OrderItem,
@@ -63,6 +64,7 @@ function toOrder(row: any, items: OrderItem[]): Order {
     buyer_id:         row['buyer_id'],
     status:           row['status'] as OrderStatus,
     subtotal:         Number(row['subtotal']),
+    shipping_total:   Number(row['shipping_total'] ?? 0),
     currency:         row['currency'],
     shipping_address: (row['shipping_address'] ?? null) as ShippingAddressSnapshot | null,
     idempotency_key:  row['idempotency_key'],
@@ -79,6 +81,7 @@ function toOrderSummary(row: any): OrderSummary {
     buyer_id:         row['buyer_id'],
     status:           row['status'] as OrderStatus,
     subtotal:         Number(row['subtotal']),
+    shipping_total:   Number(row['shipping_total'] ?? 0),
     currency:         row['currency'],
     shipping_address: (row['shipping_address'] ?? null) as ShippingAddressSnapshot | null,
     idempotency_key:  row['idempotency_key'],
@@ -122,6 +125,8 @@ export const orderRepository = {
   async createWithItems(input: {
     buyer_id:         string
     subtotal:         number
+    shipping_total:   number
+    shipments:        ShipmentPayload[]
     currency:         string
     shipping_address: ShippingAddressSnapshot | null
     idempotency_key:  string
@@ -164,6 +169,8 @@ export const orderRepository = {
       p_tx_network:       input.transaction.network,
       p_tx_recipient:     input.transaction.recipient_wallet_address,
       p_tx_expires_at:    input.transaction.expires_at.toISOString(),
+      p_shipping_total:   input.shipping_total,
+      p_shipments:        input.shipments,
     })
 
     if (result.error) {
