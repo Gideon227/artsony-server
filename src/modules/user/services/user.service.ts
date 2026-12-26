@@ -10,8 +10,7 @@ import { privateDetailsRepository, type PrivateDetails } from '../repositories/p
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const MIN_INTERESTS = 1
-const MAX_INTERESTS = 10
-const MAX_INTEREST_LENGTH = 50
+const MAX_INTERESTS = 100
 
 // const ALLOWED_INTERESTS = new Set([
 //   // Visual arts

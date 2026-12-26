@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser'
 import morgan from 'morgan'
 import hpp from 'hpp'
 import mongoSanitize from 'express-mongo-sanitize'
+import { createTrustedProxyMiddleware } from '@/middleware/trusted-proxy.middleware'
 
 // Modules
 import { authRouter } from './modules/auth/auth.router'
@@ -97,6 +98,7 @@ export function createApp() {
 
   // ── Trust proxy (Nginx / load balancer) ────────────────────────────────────
   app.set('trust proxy', 1)
+  app.use(createTrustedProxyMiddleware(config.proxy.sharedSecret))
 
   // ── Health ─────────────────────────────────────────────────────────────────
   app.get('/health', (_req, res) => {

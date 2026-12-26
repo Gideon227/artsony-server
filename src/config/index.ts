@@ -44,9 +44,16 @@ export const config = {
   },
 
   cookie: {
-    domain: optional_env('COOKIE_DOMAIN', 'localhost'),
+    // Leave unset for a host-only cookie. Set only when the web app and the API
+    // share a registrable domain, e.g. .example.com.
+    domain: optional_env('COOKIE_DOMAIN', ''),
     secure: isProduction,
     sameSite: 'strict' as const,
+  },
+
+  proxy: {
+    // Shared with the web app's /api/auth forwarder so it can pass on the visitor's IP.
+    sharedSecret: optional_env('AUTH_PROXY_SECRET', ''),
   },
 
   app: {

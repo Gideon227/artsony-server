@@ -3,6 +3,7 @@ import { body, validationResult } from 'express-validator'
 import * as authService from '../services/auth.service'
 import { extractRequestContext } from '@/middleware/error.middleware'
 import { config } from '@/config'
+import { REFRESH_COOKIE, clearRefreshCookieOptions, refreshCookieOptions } from '../lib/refresh-cookie'
 import { ValidationError } from '@/common/errors'
 import type { OAuthProfile } from '@/common/types'
 import { sanitiseUser } from '@/common/utils/sanitise-user'
@@ -25,29 +26,14 @@ async function withProfileOrFallback(
   }
 }
 
-const REFRESH_COOKIE = 'artsony_rt'
-
 // Cookie helpers
 
 function setRefreshCookie(res: Response, token: string): void {
-  res.cookie(REFRESH_COOKIE, token, {
-    httpOnly: true,
-    secure: config.cookie.secure,
-    sameSite: config.cookie.sameSite,
-    domain: config.cookie.domain,
-    maxAge: config.jwt.refreshTokenTtl * 1000,
-    path: '/api/auth',
-  })
+  res.cookie(REFRESH_COOKIE, token, refreshCookieOptions())
 }
 
 function clearRefreshCookie(res: Response): void {
-  res.clearCookie(REFRESH_COOKIE, {
-    httpOnly: true,
-    secure: config.cookie.secure,
-    sameSite: config.cookie.sameSite,
-    domain: config.cookie.domain,
-    path: '/api/auth',
-  })
+  res.clearCookie(REFRESH_COOKIE, clearRefreshCookieOptions())
 }
 
 function getRefreshToken(req: Request): string | undefined {

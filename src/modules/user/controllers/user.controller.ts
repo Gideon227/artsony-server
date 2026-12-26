@@ -11,8 +11,8 @@ import type { PrivacySettings } from '@/common/types'
 
 export const onboardingValidation = [
   body('interests')
-    .isArray({ min: 1, max: 10 })
-    .withMessage('interests must be an array of 1–10 items'),
+    .isArray({ min: 1, max: 100 })
+    .withMessage('interests must be an array of 1–100 items'),
   body('interests.*')
     .isString()
     .trim()
