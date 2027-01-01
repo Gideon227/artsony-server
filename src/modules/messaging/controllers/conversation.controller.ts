@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express'
 import { body, query, param, validationResult } from 'express-validator'
 import { conversationService } from '../services/conversation.service'
+import { v4 as uuidv4 } from 'uuid'
 import { ValidationError } from '@/common/errors'
 
 // ── Validation chains ────────────────────────────────────────────────────────
@@ -116,7 +117,7 @@ export async function handleCreateConversation(
       type:              'text',
       reply_to_id:       null,
       metadata:          {},
-      client_message_id: `broadcast-init-${convId}`,
+      client_message_id: uuidv4(),
     })
 
     const conversation = await conversationService.getById(convId, userId)

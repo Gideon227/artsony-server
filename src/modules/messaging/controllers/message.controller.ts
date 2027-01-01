@@ -25,9 +25,8 @@ export const sendMessageValidation = [
     .withMessage('reply_to_id must be a valid UUID'),
   body('client_message_id')
     .optional()
-    .isString()
-    .isLength({ min: 1, max: 100 })
-    .withMessage('client_message_id must be a non-empty string'),
+    .isUUID()
+    .withMessage('client_message_id must be a valid UUID'),
 ]
 
 export const editMessageValidation = [

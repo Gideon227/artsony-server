@@ -1,3 +1,4 @@
+import { validate as isUuid } from 'uuid'
 import { checkWsRateLimit } from '@/modules/redis/redis.pubsub'
 import { connectionManager } from './connection-manager'
 import { sendToClient } from './ws.server'
@@ -113,8 +114,8 @@ class EventRouter {
     if (body.length > 4000) {
       return this.error(client, 'MESSAGE_TOO_LONG', 'Message body exceeds 4000 characters', 'message:send')
     }
-    if (!client_message_id || typeof client_message_id !== 'string') {
-      return this.error(client, 'INVALID_EVENT', 'client_message_id is required', 'message:send')
+    if (typeof client_message_id !== 'string' || !isUuid(client_message_id)) {
+      return this.error(client, 'INVALID_EVENT', 'client_message_id must be a valid UUID', 'message:send')
     }
 
     // Lazy import avoids circular deps (service imports connectionManager which imports eventRouter)
