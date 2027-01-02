@@ -83,33 +83,6 @@ export function createApp() {
     handleTerminalWebhook,
   )
 
-   // ── Meta (Facebook / WhatsApp) Webhook ─────────────────────────────────────
-  // 1. Verification endpoint (Meta calls this when you click "Verify and Save")
-  app.get('/api/webhooks/meta', (req, res) => {
-    const mode = req.query['hub.mode']
-    const token = req.query['hub.verify_token']
-    const challenge = req.query['hub.challenge']
-
-    const verifyToken = process.env['META_VERIFY_TOKEN'] || 'my_meta_webhook_secret_2027'
-
-    if (mode === 'subscribe' && token === verifyToken) {
-      return res.status(200).send(String(challenge))
-    }
-
-    return res.sendStatus(403)
-  })
-
-  // 2. Event receiver endpoint (Meta sends real-time events here after verification)
-  app.post(
-    '/api/webhooks/meta',
-    express.json({ limit: '1mb' }),
-    (req, res) => {
-      console.log('Meta webhook payload:', JSON.stringify(req.body, null, 2))
-      // Meta requires a 200 OK within 20 seconds or it will retry
-      res.sendStatus(200)
-    },
-  )
-
   app.use(express.json({ limit: '10kb' })) // Limit body size — prevent DoS
   app.use(express.urlencoded({ extended: true, limit: '10kb' }))
   app.use(cookieParser())
